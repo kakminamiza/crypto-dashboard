@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KAKSCAN - Crypto Scanner</title>
+  <link rel="stylesheet" href="./nav.css">
+  <style>
+    :root {
+      --bg:#090d14; --panel:#111825; --panel2:#151f30; --line:#26344a;
+      --text:#edf3ff; --muted:#92a0b8; --green:#35d399; --red:#ff6767;
+      --blue:#59a5ff; --yellow:#ffc857;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(circle at 75% -10%,#17284a 0,#090d14 42%);color:var(--text);font-family:Inter,"Segoe UI",sans-serif;min-height:100vh}
+    .container{max-width:1280px;margin:auto;padding:24px 18px 48px}
+    .header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:18px}
+    h1{margin:0;font-size:24px;letter-spacing:.4px}
+    h1 span{color:var(--blue)}
+    .subtitle{color:var(--muted);font-size:13px;margin-top:6px}
+    .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    button,select,input{border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);padding:9px 11px}
+    button{cursor:pointer;font-weight:700}
+    button.primary{background:linear-gradient(180deg,#347ed4,#255fa7);border-color:#558fd0}
+    .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+    .stat{background:rgba(17,24,37,.92);border:1px solid var(--line);border-radius:12px;padding:12px}
+    .stat label{display:block;color:var(--muted);font-size:11px;text-transform:uppercase}
+    .stat b{display:block;font-size:20px;margin-top:4px}
+    .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:13px;background:rgba(17,24,37,.94)}
+    table{width:100%;border-collapse:collapse;min-width:980px}
+    th{position:sticky;top:0;background:#151f30;color:var(--muted);font-size:11px;text-transform:uppercase;text-align:right;padding:10px 12px;z-index:2}
+    th:first-child,td:first-child{text-align:left}
+    td{border-top:1px solid var(--line);padding:11px 12px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+    tbody tr{cursor:pointer} tbody tr:hover{background:rgba(89,165,255,.06)}
+    .symbol{font-weight:800;color:var(--blue)}
+    .up{color:var(--green)} .down{color:var(--red)}
+    .grade{font-weight:900}.grade.A{color:var(--green)}.grade.B{color:var(--yellow)}.grade.C,.grade.REJECT{color:var(--muted)}
+    .pill{display:inline-block;border-radius:999px;padding:3px 8px;font-size:11px;font-weight:800}
+    .pill.pass{background:rgba(53,211,153,.12);color:var(--green);border:1px solid rgba(53,211,153,.35)}
+    .pill.watch{background:rgba(255,200,87,.10);color:var(--yellow);border:1px solid rgba(255,200,87,.35)}
+    .pill.reject{background:rgba(255,103,103,.08);color:var(--red);border:1px solid rgba(255,103,103,.25)}
+    .detail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:7px;text-align:left}
+    .detail div{color:var(--muted);font-size:11px}.detail b{color:var(--text)}
+    #status{min-height:18px;color:var(--muted);font-size:12px;margin:10px 2px}
+    @media(max-width:760px){
+      .header{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .container{padding:16px 10px 36px}.detail{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <div id="navbar-root"></div>
+  <main class="container">
+    <div class="header">
+      <div>
+        <h1><span>KAK</span>SCAN</h1>
+        <div class="subtitle">Binance USD-M Perpetual · 1H + 4H confirmation · candle close only</div>
+      </div>
+      <div class="controls">
+        <select id="limit" aria-label="จำนวนเหรียญ">
+          <option value="30">Top 30 Volume</option>
+          <option value="60" selected>Top 60 Volume</option>
+          <option value="100">Top 100 Volume</option>
+        </select>
+        <button id="scanBtn" class="primary">Scan Market</button>
+        <button id="refreshBtn" title="รีเฟรชอัตโนมัติ">Auto: OFF</button>
+      </div>
+    </div>
+
+    <section class="stats">
+      <div class="stat"><label>Scanned</label><b id="statScanned">-</b></div>
+      <div class="stat"><label>A+ Setup</label><b id="statA">-</b></div>
+      <div class="stat"><label>Watch</label><b id="statWatch">-</b></div>
+      <div class="stat"><label>Updated</label><b id="statTime">-</b></div>
+    </section>
+
+    <div id="status">Ready.</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Symbol</th><th>Direction</th><th>Grade</th><th>Score</th>
+            <th>Price</th><th>24h</th><th>Volume</th><th>Vol Ratio</th>
+            <th>RSI 1H</th><th>ADX 4H</th>
+          </tr>
+        </thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script src="./nav.js"></script>
+  <script>
+    const API = "https://fapi.binance.com";
+    let timer = null;
+    let auto = false;
+
+    const ema = (values, period) => {
+      const k = 2 / (period + 1);
+      let previous = values.slice(0, period).reduce((sum, value) => sum + value, 0) / period;
+      const result = Array(period - 1).fill(NaN);
+      result.push(previous);
+      for (let i = period; i < values.length; i++) {
+        previous = values[i] * k + previous * (1 - k);
+        result.push(previous);
+      }
+      return result;
+    };
+
+    function rsi(values, period = 14) {
+      let gains = 0, losses = 0;
+      for (let i = 1; i <= period; i++) {
+        const change = values[i] - values[i - 1];
+        gains += Math.max(change, 0);
+        losses += Math.max(-change, 0);
+      }
+      let avgGain = gains / period;
+      let avgLoss = losses / period;
+      for (let i = period + 1; i < values.length; i++) {
+        const change = values[i] - values[i - 1];
+        avgGain = (avgGain * (period - 1) + Math.max(change, 0)) / period;
+        avgLoss = (avgLoss * (period - 1) + Math.max(-change, 0)) / period;
+      }
+      const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+      return 100 - (100 / (1 + rs));
+    }
+
+    function adx(high, low, close, period = 14) {
+      if (high.length < period + 2) return 0;
+      let tr = 0, plusDm = 0, minusDm = 0;
+      for (let i = 1; i <= period; i++) {
+        tr += Math.max(high[i] - low[i], Math.abs(high[i] - close[i - 1]), Math.abs(low[i] - close[i - 1]));
+        const up = high[i] - high[i - 1];
+        const down = low[i - 1] - low[i];
+        plusDm += up > down && up > 0 ? up : 0;
+        minusDm += down > up && down > 0 ? down : 0;
+      }
+      if (!tr) return 0;
+      const plusDi = plusDm / tr * 100;
+      const minusDi = minusDm / tr * 100;
+      return 100 * Math.abs(plusDi - minusDi) / (plusDi + minusDi || 1);
+    }
+
+    async function json(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.json();
+    }
+
+    async function analyze(symbol, ticker) {
+      const [h1, h4] = await Promise.all([
+        json(`${API}/fapi/v1/klines?symbol=${symbol}&interval=1h&limit=100`),
+        json(`${API}/fapi/v1/klines?symbol=${symbol}&interval=4h&limit=100`)
+      ]);
+      const closes = h1.map(k => +k[4]);
+      const high = h4.map(k => +k[2]);
+      const low = h4.map(k => +k[3]);
+      const close4 = h4.map(k => +k[4]);
+      const volumes1 = h1.map(k => +k[5]);
+      const volumes4 = h4.map(k => +k[5]);
+      const price = closes.at(-1);
+      const ema20 = ema(closes, 20).at(-1);
+      const ema50 = ema(closes, 50).at(-1);
+      const ema200 = ema(closes, 200).at(-1);
+      const ema4_20 = ema(close4, 20).at(-1);
+      const ema4_50 = ema(close4, 50).at(-1);
+      const rsi1 = rsi(closes);
+      const adx4 = adx(high, low, close4);
+      const currentVolume = volumes1.at(-1);
+      const averageVolume = volumes1.slice(-21, -1).reduce((a,b) => a+b, 0) / 20;
+      const volumeRatio = averageVolume ? currentVolume / averageVolume : 0;
+      const previousClose = h4.at(-2)[4];
+      const breakout = price > ema4_20 && price > ema4_50 && close4.at(-1) > close4.at(-2);
+      const alignment = close4.at(-1) > ema4_20 && ema4_20 > ema4_50;
+      const volumePass = volumeRatio >= 1.25;
+      const rsiPass = rsi1 >= 52 && rsi1 <= 68;
+      const adxPass = adx4 >= 20;
+
+      let score = 0;
+      if (alignment) score++;
+      if (breakout) score++;
+      if (volumePass) score++;
+      if (rsiPass) score++;
+      if (adxPass) score++;
+
+      const direction = alignment ? "LONG" : (close4.at(-1) < ema4_20 && ema4_20 < ema4_50 ? "SHORT" : "NEUTRAL");
+      const grade = score >= 5 ? "A" : score >= 4 ? "B" : score >= 3 ? "C" : "REJECT";
+      return {
+        symbol, price, change: +ticker.priceChangePercent,
+        volume: +ticker.quoteVolume, volumeRatio, rsi1, adx4,
+        ema20, ema50, ema200, score, grade, direction,
+        breakdown: {alignment, breakout, volumePass, rsiPass, adxPass}
+      };
+    }
+
+    function fmtNumber(value) {
+      if (!Number.isFinite(value)) return "-";
+      if (value >= 1e9) return (value / 1e9).toFixed(2) + "B";
+      if (value >= 1e6) return (value / 1e6).toFixed(2) + "M";
+      if (value >= 1e3) return (value / 1e3).toFixed(1) + "K";
+      return value.toFixed(value < 1 ? 4 : 2);
+    }
+
+    function passText(pass, label) {
+      return `<span class="${pass ? "up" : "down"}">${pass ? "PASS" : "FAIL"} ${label}</span>`;
+    }
+
+    async function scan() {
+      const button = document.getElementById("scanBtn");
+      button.disabled = true;
+      document.getElementById("status").textContent = "Loading top-volume USD-M perpetuals...";
+      const tbody = document.getElementById("results");
+      tbody.innerHTML = "";
+      try {
+        const tickers = await json(`${API}/fapi/v1/ticker/24hr`);
+        const limit = +document.getElementById("limit").value;
+        const symbols = tickers
+          .filter(t => t.symbol.endsWith("USDT"))
+          .sort((a,b) => +b.quoteVolume - +a.quoteVolume)
+          .slice(0, limit);
+        let scanned = 0, aCount = 0, watchCount = 0;
+        const rows = [];
+
+        for (const ticker of symbols) {
+          try {
+            const item = await analyze(ticker.symbol, ticker);
+            scanned++;
+            if (item.grade === "A") aCount++;
+            if (item.grade === "B") watchCount++;
+            rows.push(item);
+            document.getElementById("status").textContent = `Scanning ${scanned}/${symbols.length}: ${ticker.symbol}`;
+          } catch (error) {
+            console.warn(ticker.symbol, error);
+          }
+          await new Promise(resolve => setTimeout(resolve, 110));
+        }
+
+        rows.sort((a,b) => b.score - a.score || b.volume - a.volume);
+        tbody.innerHTML = rows.map(item => {
+          const statusClass = item.grade === "A" ? "pass" : item.grade === "B" ? "watch" : "reject";
+          const statusText = item.grade === "A" ? "A+ SETUP" : item.grade === "B" ? "WATCH" : "REJECT";
+          return `<tr>
+            <td><span class="symbol">${item.symbol}</span></td>
+            <td class="${item.direction === "LONG" ? "up" : item.direction === "SHORT" ? "down" : ""}">${item.direction}</td>
+            <td class="grade ${item.grade}">${item.grade}</td>
+            <td><span class="pill ${statusClass}">${statusText} ${item.score}/5</span></td>
+            <td>${fmtNumber(item.price)}</td>
+            <td class="${item.change >= 0 ? "up" : "down"}">${item.change >= 0 ? "+" : ""}${item.change.toFixed(2)}%</td>
+            <td>${fmtNumber(item.volume)}</td>
+            <td class="${item.volumeRatio >= 1.25 ? "up" : ""}">${item.volumeRatio.toFixed(2)}x</td>
+            <td>${item.rsi1.toFixed(1)}</td>
+            <td>${item.adx4.toFixed(1)}</td>
+          </tr>`;
+        }).join("");
+
+        document.getElementById("statScanned").textContent = scanned;
+        document.getElementById("statA").textContent = aCount;
+        document.getElementById("statWatch").textContent = watchCount;
+        document.getElementById("statTime").textContent = new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
+        document.getElementById("status").textContent = `Complete: ${scanned} symbols · ranked by score and volume`;
+      } catch (error) {
+        document.getElementById("status").textContent = "Scan failed: " + error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    document.getElementById("scanBtn").addEventListener("click", scan);
+    document.getElementById("refreshBtn").addEventListener("click", event => {
+      auto = !auto;
+      event.target.textContent = "Auto: " + (auto ? "ON" : "OFF");
+      if (timer) clearInterval(timer);
+      if (auto) timer = setInterval(scan, 300000);
+    });
+    scan();
+  </script>
+</body>
+</html>

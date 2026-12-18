@@ -21,6 +21,7 @@
     + '<a href="dipbuy.html" class="nav-link">Dip-Buy DCA</a>'
     + '<a href="entry.html" class="nav-link">🎯 Entry</a>'
     + '<a href="scan.html" class="nav-link">Market Scan</a>'
+    + '<a href="kakscan.html" class="nav-link">KAKSCAN</a>'
     + '<a href="trend.html" class="nav-link">Trend Rider</a>'
     + '<a href="top100.html" class="nav-link">Top 100</a>'
     + '<a href="fav.html" class="nav-link">⭐ โปรด</a>'
